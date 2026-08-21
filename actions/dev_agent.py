@@ -318,6 +318,22 @@ def _run_project(run_command: str, project_dir: Path, timeout: int = 30) -> str:
     except Exception as e:
         return f"Run error: {e}"
 
+# Well-known packages whose import name differs from their pip name.
+_PIP_ALIASES = {
+    "pil": "Pillow",
+    "sklearn": "scikit-learn",
+    "cv2": "opencv-python",
+    "yaml": "pyyaml",
+    "bs4": "beautifulsoup4",
+    "dateutil": "python-dateutil",
+    "openssl": "pyopenssl",
+    "crypto": "pycryptodome",
+    "dotenv": "python-dotenv",
+    "serial": "pyserial",
+    "attr": "attrs",
+    "jose": "python-jose",
+}
+
 def _try_auto_install(error_output: str, project_dir: Path) -> bool:
     """ModuleNotFoundError varsa eksik paketi otomatik kurmaya çalışır."""
     pattern = re.compile(
@@ -327,7 +343,16 @@ def _try_auto_install(error_output: str, project_dir: Path) -> bool:
     if not match:
         return False
 
-    pkg = match.group(1).replace("_", "-").split(".")[0]
+    module_name = match.group(1).split(".")[0]
+
+    # Never "install" modules that exist in the project itself —
+    # e.g. 'No module named src.utils' means 'src' is a local package,
+    # and 'pip install src' would grab an unrelated PyPI package.
+    if (project_dir / f"{module_name}.py").exists() or (project_dir / module_name).is_dir():
+        print(f"[DevAgent] ⏭️ '{module_name}' is a local project module — skipping auto-install.")
+        return False
+
+    pkg = _PIP_ALIASES.get(module_name.casefold(), module_name)
     print(f"[DevAgent] 🔧 Auto-installing missing package: {pkg}")
     try:
         result = subprocess.run(

@@ -233,10 +233,17 @@ def find_files(name: str = "", extension: str = "", path: str = "home",
             return f"Search path not found: {path}"
 
         results = []
-        pattern = f"*{extension}" if extension else "*"
+        # Normalize the extension: accept ".pdf", "pdf" or "*.pdf", and
+        # compare case-insensitively so "scan.PDF" also matches on Linux
+        # (glob is case-sensitive there, unlike on Windows/macOS).
+        ext = extension.strip().lstrip("*").strip()
+        if ext and not ext.startswith("."):
+            ext = f".{ext}"
 
-        for item in search_path.rglob(pattern):
+        for item in search_path.rglob("*"):
             if item.is_file():
+                if ext and item.suffix.lower() != ext.lower():
+                    continue
                 if name and name.lower() not in item.name.lower():
                     continue
                 size = _format_size(item.stat().st_size)

@@ -199,6 +199,13 @@ def _save_summary(content: str, video_url: str) -> str:
     return str(filepath)
 
 
+def _json_unescape(s: str) -> str:
+    """Unescapes a raw JSON string fragment (e.g. \" and \\uXXXX)."""
+    try:
+        return json.loads(f'"{s}"')
+    except Exception:
+        return s
+
 def _scrape_video_info(video_id: str) -> dict:
     if not _REQUESTS_OK:
         return {}
@@ -208,23 +215,45 @@ def _scrape_video_info(video_id: str) -> dict:
         html = r.text
         info = {}
 
-        for key, pattern in [
-            ("title",    r'"title":\{"runs":\[\{"text":"([^"]+)"'),
-            ("channel",  r'"ownerChannelName":"([^"]+)"'),
-            ("views",    r'"viewCount":"(\d+)"'),
-            ("duration", r'"lengthSeconds":"(\d+)"'),
-            ("likes",    r'"label":"([0-9,]+ likes)"'),
-        ]:
-            match = re.search(pattern, html)
-            if match:
-                raw = match.group(1)
-                if key == "views":
-                    info[key] = f"{int(raw):,}"
-                elif key == "duration":
-                    secs = int(raw)
-                    info[key] = f"{secs // 60}:{secs % 60:02d}"
-                else:
-                    info[key] = raw
+        # Title: prefer the "videoDetails" block of ytInitialPlayerResponse.
+        # (The old '"title":{"runs"...' pattern grabbed the FIRST such object
+        #  on the page, which is usually a chapter/caption/panel title — not
+        #  the video title — and it broke on titles containing escaped quotes.)
+        title = None
+        vd_pos = html.find('"videoDetails":{')
+        if vd_pos != -1:
+            m = re.search(r'"title":"((?:[^"\\]|\\.)*)"', html[vd_pos:vd_pos + 2000])
+            if m:
+                title = _json_unescape(m.group(1))
+        if not title:
+            m = re.search(r'<meta name="title" content="([^"]*)"', html)
+            if m:
+                title = m.group(1)
+        if title:
+            info["title"] = title
+
+        m = re.search(r'"ownerChannelName":"((?:[^"\\]|\\.)*)"', html)
+        if m:
+            info["channel"] = _json_unescape(m.group(1))
+
+        m = re.search(r'"viewCount":"(\d+)"', html)
+        if m:
+            info["views"] = f"{int(m.group(1)):,}"
+
+        m = re.search(r'"lengthSeconds":"(\d+)"', html)
+        if m:
+            secs = int(m.group(1))
+            info["duration"] = f"{secs // 60}:{secs % 60:02d}"
+
+        # Like count: the "label" form only exists on English pages,
+        # so fall back to the accessibility text used on localized pages.
+        m = re.search(r'"label":"([0-9,.]+ likes?)"', html)
+        if m:
+            info["likes"] = m.group(1)
+        else:
+            m = re.search(r'like this video along with ([\d,.]+) other people', html)
+            if m:
+                info["likes"] = f"{m.group(1)} likes"
 
         return info
     except Exception as e:
