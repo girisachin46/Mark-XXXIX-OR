@@ -5,6 +5,7 @@ import math
 import os
 import platform
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -161,7 +162,6 @@ class _SysMetrics:
                     capture_output=True, text=True, timeout=1
                 )
                 if r.returncode == 0 and "Render/3D" in r.stdout:
-                    import re
                     m = re.search(r'"busy":\s*([\d.]+)', r.stdout)
                     if m:
                         return float(m.group(1))
@@ -177,7 +177,6 @@ class _SysMetrics:
                     capture_output=True, text=True, timeout=2
                 )
                 if r.returncode == 0 and "GPU" in r.stdout:
-                    import re
                     m = re.search(r'GPU\s+Active:\s+([\d.]+)%', r.stdout)
                     if m:
                         return float(m.group(1))
@@ -207,7 +206,6 @@ class _SysMetrics:
                     ["osx-cpu-temp"], capture_output=True, text=True, timeout=2
                 )
                 if r.returncode == 0:
-                    import re
                     m = re.search(r"([\d.]+)", r.stdout)
                     if m:
                         return float(m.group(1))
